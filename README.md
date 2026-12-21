@@ -13,8 +13,13 @@ and a **Falcon 030**, and you "recap" the old chips (the bosses) instead of dest
 - Each level: the motherboard, then an expansion board (1050 drive, SF314 drive, STE 4 MB RAM
   board, CT60), 3 attack zones and the boss chips: a chip is shot in its socket, then at 50 %
   it tears itself off the board (a ring of shots) and flies like the player.
-- A machine is only "RECAPPED" if 80 % of its enemies were destroyed; otherwise the level
-  is played again.
+- Enemies explode in 3D: cubes in their colours fly out, jump towards the camera, then fall
+  on the board (bosses too).
+- The top band shows the % of all the enemies of the level destroyed so far. A machine is
+  only "RECAPPED" if 80 % of them were destroyed: at the end of the board the scrolling and
+  the enemies stop and "RECAPPED" comes in 3D letters (with their shadow on the board), then
+  SPACE / fire. Otherwise — or when the last life is lost — "GAME OVER" in red 3D letters,
+  then back to the menu.
 - High scores after each level (saved in `XVOLUTIO.HI`) with the X logo of the 3Dreams demo
   turning behind: wireframe, flat, cel, then Gouraud (DSP routines of 3Dreams).
 - Greetings page when quitting.
@@ -55,13 +60,16 @@ All the sources are in `SOURCES\` (68030 assembly, Devpac 3 syntax):
   EDITEUR.HTML), DSP assembler ASM56.PY + R3D.A56, generators SHIPGEN.PY / X3GEN.PY.
 - `SOURCES\JOURNAL.MD`: development journal (French).
 
-Building:
+Building (vasm, Motorola syntax, TOS output):
 
     cd SOURCES
-    rg-asm --dialect=devpac3 --cpu=68030 --prg -o ..\XVOLUTION.PRG XVOLUTION.S
+    vasmm68k_mot -devpac -nocase -m68030 -Ftos -nosym -o ../XVOLUTION.PRG XVOLUTION.S
 
-or `Xvolution.bat -asm` (expects `rg-asm.exe` and Hatari in `SOURCES\outils\`, not in the
-repository), or Devpac 3 on the Falcon. The `.P56` and `PCBTILES.BIN` files must stay next to
+`XVOLUTION.PRG` is built that way. Without a native vasm, `SOURCES/outils/TOS68K.PY` runs the
+Atari version `vasmm68k_mot.ttp` on a PC (68030 emulation with `pip install machine68k` and a
+minimal GEMDOS): `python3 outils/TOS68K.PY . vasmm68k_mot.ttp -devpac -nocase -m68030 -Ftos
+-nosym -o XVOLUTION.PRG XVOLUTION.S` (the .ttp is not in the repository). Note: the current
+`rg-asm` gives a program that crashes at start (TRAPV), do not use `Xvolution.bat -asm` for now. The `.P56` and `PCBTILES.BIN` files must stay next to
 the `.S` files (they are included at assembly time).
 
 ## Credits

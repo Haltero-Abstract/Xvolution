@@ -92,11 +92,11 @@ start:
 .bk:            clr.l   (a0)+
                 dbra    d0,.bk
                 bsr     blank_on                ; (black picture : 640-byte lines)
-                bsr     d3dinit                 ; DSP : Simplet + R3D
+                jsr     d3dinit                 ; DSP : Simplet + R3D
                 tst.w   d0
                 bne.s   .nodsp
                 move.w  #1,dspok
-.nodsp:         bsr     d3dload                 ; R3D answers -> d3don = 1
+.nodsp:         jsr     d3dload                 ; R3D answers -> d3don = 1
 
                 move.w  #1,txt_hidden           ; bottom bar : hidden at start (H)
                 bsr     joy_install
@@ -172,26 +172,49 @@ main_loop:
                 move.l  scr_show,pend_pf
                 PROF    PR_VBL
                 bsr     next_bf                 ; the next screen (the oldest)
-                bsr     keys
+                ; --- it was on screen until the last picture was taken : the
+                ;     VIDEL reads it until the VBL AFTER the switch (address
+                ;     latched for the next frame) : no drawing into it before
+.wf:            move.l  vbl_cnt,d0              ;  (else : torn / doubled picture
+                cmp.l   shown_at,d0             ;   on the real Falcon)
+                beq.s   .wf
+                cmp.w   #RC_T,rc_tm             ; RECAPPED / GAME OVER shown :
+                blo.s   .nk                     ;  SPACE (latched : before keys
+                tst.b   keyhit+KEY_SPC          ;  forgets it) ends the level
+                beq.s   .nk
+                move.w  #1,lvl_done
+.nk:            bsr     keys
                 tst.w   quit                    ; ESC : back to the menu
                 bne     game_menu
                 tst.w   gover_end               ; game over : menu
                 bne     game_menu
                 tst.w   lvl_done
                 beq     main_loop
-                moveq   #100,d0                 ; end of the level : % destroyed
-                move.w  lv_spawn,d1
-                beq.s   .pc
-                move.w  lv_kill,d0
-                mulu    #100,d0
-                divu    d1,d0
+                tst.w   rc_tm                   ; RECAPPED animation over : the %
+                bne     .rd                     ;  of its start is kept (lt_pct)
+                bsr     kill_pct                ; end of the level : % destroyed
 .pc:            move.w  d0,lt_pct
+                lea     rc_txt,a0               ; recapped : RECAPPED (green),
+                lea     rc_col,a1               ;  else GAME OVER (red) : 3D
+                move.w  #RC_X0,d1               ;  letters, then a key (rc_render,
+                moveq   #1,d2                   ;  game_update)
                 cmp.w   #RECAP_PC,d0
-                bhs.s   .rc
-                move.w  cur_level,lt_fail       ; less than RECAP_PC % : not
-                clr.w   lt_prev                 ;  recapped, the same level again
-                bra     level_start
-.rc:            clr.w   lt_fail
+                bhs.s   .ok
+                lea     rc_txt2,a0
+                lea     rc_col2,a1
+                move.w  #RC_X0-RC_SP/2,d1       ; (9 characters)
+                moveq   #0,d2
+.ok:            move.l  a0,rc_txtp
+                move.l  a1,rc_colp
+                move.w  d1,rc_xl
+                move.w  d2,rc_ok
+                move.w  #1,rc_tm
+                clr.w   lvl_done
+                bra     main_loop
+.rd:            clr.w   rc_tm
+                tst.w   rc_ok                   ; not recapped : GAME OVER, menu
+                beq     game_menu
+                clr.w   lt_fail
                 move.w  cur_level,d0            ; high scores : the level (its
                 subq.w  #1,d0                   ;  points)
                 move.l  score,d1
@@ -416,7 +439,7 @@ keys:
                 eor.w   #1,paused
 .d:             tst.b   KEY_D(a0)
                 beq.s   .h
-                bsr     d3dkey
+                jsr     d3dkey
 .h:             tst.b   KEY_H(a0)               ; H : bottom bar on / off
                 beq.s   .t
                 eor.w   #1,txt_hidden
@@ -664,6 +687,7 @@ set_base:
                 rts
 
 level_reset:
+                clr.w   rc_tm                    ; (no RECAPPED animation)
                 move.l  score,lv_sc0            ; (points made in this level)
                 clr.w   lv_spawn                ; enemies of the level : come, killed
                 clr.w   lv_kill
@@ -683,6 +707,7 @@ level_reset:
                 move.l  lvl_h,d0                ; start : bottom of the map
                 sub.l   #SCR_H,d0
                 move.l  d0,gpos
+                bsr     lv_count                ; enemies of the whole level
                 lea     bullets,a0
                 move.w  #MAXB*4-1,d0
 .b:             clr.w   (a0)+
@@ -698,7 +723,29 @@ game_update:
                 beq.s   .up
                 bsr     sfx_off                 ; (pause : silence)
                 bra     .x
-.up:            bsr     sfx_update              ; YM : one frame of the effects (SFX.S)
+.up:            tst.w   rc_tm                   ; end of the level : RECAPPED /
+                beq.s   .rc0                    ;  GAME OVER comes (RC_T steps),
+                move.w  #3,inv                  ;  (ship : nothing can hit it)
+                cmp.w   #RC_T,rc_tm             ;  then stays until SPACE / fire
+                bhs.s   .rcw
+                addq.w  #1,rc_tm
+                cmp.w   #RC_T,rc_tm
+                blo.s   .rc0
+                move.b  joy1,rc_joy             ; (a new press only)
+                clr.b   keyhit+KEY_SPC
+                bra.s   .rc0
+.rcw:           move.b  joy1,d1
+                move.b  rc_joy,d2
+                move.b  d1,rc_joy
+                not.b   d2
+                and.b   d2,d1
+                btst    #7,d1
+                bne.s   .rcg
+                tst.b   keyhit+KEY_SPC
+                beq.s   .rc0
+.rcg:           clr.b   keyhit+KEY_SPC
+                move.w  #1,lvl_done             ; (over : end of the level)
+.rc0:           bsr     sfx_update              ; YM : one frame of the effects (SFX.S)
                 bsr     fx_update               ; particles, track pulses (EFFETS.S)
                 bsr     pulse_update
                 bsr     boss_check              ; boss fight : the ground waits
@@ -716,6 +763,8 @@ game_update:
                 add.l   gpos,d0
                 bpl.s   .g                      ; end of the map : level done
                 moveq   #0,d0
+                tst.w   rc_tm                    ; (RECAPPED animation : not yet)
+                bne.s   .g
                 move.w  #1,lvl_done
 .g:             move.l  d0,gpos
 .g0:
@@ -732,7 +781,8 @@ game_update:
                 add.w   #SHIP_XMAX,d0
                 mulu    d1,d0
                 divu    #2*SHIP_XMAX,d0
-                move.w  d0,camx
+                and.w   #-2,d0                  ; even column : video address
+                move.w  d0,camx                 ;  on 4 bytes (Falcon VIDEL)
 .c0:
                 bsr     upd_bullets
                 bsr     az_update               ; waves of the zone (ZONES.S)
@@ -768,9 +818,9 @@ upd_player:
 .m6:             cmp.w   #-SHIP_YMAX,d2
                 bge.s   .m7
                 move.w  #-SHIP_YMAX,d2
-.m7:             cmp.w   #SHIP_YMAX,d2
+.m7:             cmp.w   #SHIP_YDN,d2            ; (bottom : all of it on screen)
                 ble.s   .m8
-                move.w  #SHIP_YMAX,d2
+                move.w  #SHIP_YDN,d2
 .m8:             move.w  d1,px
                 move.w  d2,py
                 tst.w   inv
@@ -853,6 +903,8 @@ upd_bullets:
 
 ; enemies : 16 bytes : act x y type hp t x0 -
 upd_enemies:
+                tst.w   rc_tm                   ; (none at the end of the level)
+                bne.s   .mv
                 tst.w   boss_on                 ; (no new enemy during a boss
                 bne.s   .mv                     ;  nor in an attack zone)
                 tst.w   az_on
@@ -1057,7 +1109,12 @@ player_hit:
 .l:             subq.w  #1,lives
                 bgt.s   .x
                 clr.w   lives
-                move.w  #150,gover              ; game over : 2,5 s then restart
+                move.w  #$7fff,gover            ; game over : GAME OVER in 3D
+                move.l  #rc_txt2,rc_txtp        ;  (rc_render), then SPACE /
+                move.l  #rc_col2,rc_colp        ;  fire : menu (main_loop .rd)
+                move.w  #RC_X0-RC_SP/2,rc_xl
+                clr.w   rc_ok
+                move.w  #1,rc_tm
 .x:             rts
 
 ;---------------------------------------------------------------------
@@ -1137,6 +1194,7 @@ render:
                 bsr     boss_render             ; its bullets, life bar (BOSS.S)
                 bsr     az_render               ; "INCOMING !" (ZONES.S)
                 bsr     fx_render               ; explosions (EFFETS.S)
+                bsr     rc_render               ; RECAPPED in 3D (end of the level)
                 PROF    PR_BUL
                 tst.w   gover
                 bne.s   .np
@@ -1487,15 +1545,23 @@ draw_hud:
                 moveq   #5,d1
                 move.w  #$867F,d6
                 bsr     btext
-                ; --- right : DSP / 030, REC (capture S), PAUSE, FPS
-                lea     t_dsp,a2
-                tst.w   d3don
-                bne.s   .m
-                lea     t_030,a2
-.m:             move.w  #256,d0
+                ; --- % of the enemies destroyed (x 292) : green if the
+                ;     machine would be recapped, else orange
+                bsr     kill_pct
+                move.w  d0,d2
+                lea     hud_pct,a1
+                bsr     lt_dec
+                move.b  #'%',(a1)+
+                clr.b   (a1)
+                lea     hud_pct,a2
+                move.w  #292,d0                 ; (right, where the FPS was)
                 moveq   #5,d1
-                move.w  #$BDF7,d6
-                bsr     btext
+                move.w  #$07E0,d6
+                cmp.w   #RECAP_PC,d2
+                bhs.s   .kp
+                move.w  #$FC00,d6
+.kp:            bsr     btext
+                ; --- right : REC (capture S), PAUSE (no DSP / FPS : Haltero)
                 tst.w   pr_rec
                 beq.s   .nr
                 btst    #3,fx_clock+1           ; (blinks)
@@ -1526,26 +1592,13 @@ draw_hud:
                 moveq   #5,d1
                 move.w  #$07FF,d6
                 bsr     btext
-.nlt:           move.w  fps,d0
-                bsr     fmtnum
-                lea     numbuf+6,a2
-                cmp.w   #10,fps
-                bhs.s   .f2
-                move.b  #' ',numbuf+6
-.f2:            move.w  #282,d0
-                moveq   #5,d1
-                move.w  #$FFFF,d6
-                cmp.w   #28,fps
-                bhs.s   .f3
-                move.w  #$FC00,d6               ; (orange : under 28)
-.f3:            bsr     btext
-                lea     t_fps2,a2
-                move.w  #300,d0
-                move.w  #$BDF7,d6
-                bsr     btext
+                ; (no FPS shown : Haltero ; H : the bottom bar has it)
+.nlt:
 .same:          move.l  (sp)+,a6                ; --- game over : red band
                 tst.w   gover
                 beq.s   .x
+                tst.w   rc_tm                   ; (GAME OVER in 3D instead)
+                bne.s   .x
                 move.w  gover,d0
                 btst    #4,d0
                 bne.s   .x
@@ -1560,6 +1613,64 @@ draw_hud:
 
 ; hud_sig : d0.l = a number made of all the band shows (score, form, lives,
 ;   volume bar, level, DSP / 030, REC blink, pause, FPS, split test)
+; kill_pct : d0 = % of the enemies of the level destroyed (100 : none yet)
+kill_pct:                                       ; % of ALL the enemies of the
+                move.l  d1,-(sp)                ;  level (lv_total, level_reset)
+                moveq   #100,d0
+                move.w  lv_total,d1
+                beq.s   .x
+                moveq   #0,d0
+                move.w  lv_kill,d0
+                mulu    #100,d0
+                divu    d1,d0
+                cmp.w   #100,d0
+                bls.s   .x
+                moveq   #100,d0
+.x:             move.l  (sp)+,d1
+                rts
+
+; lv_count : lv_total = enemies the level will send : one every WAVE_T
+;   steps of scrolling (the first after 60) + the waves of its attack
+;   zones (az_pats in turn, as az_update takes them)
+lv_count:
+                movem.l d0-d3/a0-a1,-(sp)
+                move.l  gpos,d0                 ; steps of scrolling
+                addq.l  #1,d0
+                lsl.l   #8,d0
+                divu    #SCROLL_SPD8,d0
+                and.l   #$ffff,d0
+                moveq   #0,d1
+                sub.l   #60,d0
+                bmi.s   .z
+                divu    #WAVE_T,d0
+                move.w  d0,d1
+                addq.w  #1,d1
+.z:             move.w  naz,d3                  ; waves of the zones
+                beq.s   .x
+                subq.w  #1,d3
+                moveq   #0,d2
+                lea     az_row+2*MAXAZ,a1       ; (az_wv0)
+.s:             add.w   (a1)+,d2
+                dbra    d3,.s
+                moveq   #0,d3                   ; pattern
+                bra.s   .wn
+.w:             move.w  d3,d0
+                lsl.w   #2,d0
+                lea     az_pats,a0
+                move.l  (a0,d0.w),a0
+.e:             addq.w  #1,d1                   ; its entries
+                addq.l  #6,a0
+                tst.w   (a0)
+                bpl.s   .e
+                addq.w  #1,d3
+                cmp.w   #AZ_NPAT,d3
+                blo.s   .wn
+                moveq   #0,d3
+.wn:            dbra    d2,.w
+.x:             move.w  d1,lv_total
+                movem.l (sp)+,d0-d3/a0-a1
+                rts
+
 hud_sig:
                 move.l  d1,-(sp)
                 move.l  score,d0
@@ -1571,11 +1682,7 @@ hud_sig:
                 rol.l   d1,d0
                 add.w   cur_level,d0
                 rol.l   d1,d0
-                add.w   d3don,d0
-                rol.l   d1,d0
                 add.w   paused,d0
-                rol.l   d1,d0
-                add.w   fps,d0
                 rol.l   d1,d0
                 tst.w   vol_show
                 beq.s   .v
@@ -1591,6 +1698,12 @@ hud_sig:
                 moveq   #5,d1
 .r:             rol.l   d1,d0
                 add.w   cut_on,d0
+                move.l  d0,-(sp)                ; + % of the enemies destroyed
+                bsr     kill_pct
+                move.w  d0,d1
+                move.l  (sp)+,d0
+                rol.l   #7,d0
+                add.w   d1,d0
                 add.w   cut_lshow,d0
                 move.l  (sp)+,d1
                 rts
@@ -1639,6 +1752,150 @@ btext:
                 bra.s   .ch
 .x:             movem.l (sp)+,d0-d3/a0-a4
                 rts
+
+; rc_render : end of the level : RECAPPED in 3D letters (6x6 font, each
+;   run of pixels of a row = one box of the DSP) ; the letters come one
+;   after the other from far away (small, at the centre) to RC_Z
+rc_render:
+                tst.w   rc_tm
+                bne.s   .go
+                rts
+.go:            move.w  #1,rc_sh                ; first the shadows on the board,
+                bsr.s   rc_pass                 ;  then the letters
+                clr.w   rc_sh
+                bsr.s   rc_pass
+                rts
+rc_pass:        movem.l d0-d7/a0-a5,-(sp)
+                move.l  rc_txtp,a5
+                moveq   #0,d7                   ; letter
+.l:             moveq   #0,d0
+                move.b  (a5)+,d0
+                beq     .x
+                move.w  rc_tm,d6                 ; its time : t - letter * RC_DL
+                move.w  d7,d1
+                mulu    #RC_DL,d1
+                sub.w   d1,d6
+                ble     .nx
+                move.w  #RC_IN,d5               ; z = RC_Z + (RC_IN - t) * RC_K
+                sub.w   d6,d5
+                bpl.s   .p
+                moveq   #0,d5
+.p:             mulu    #RC_K,d5
+                add.w   #RC_Z,d5
+                move.w  d5,rc_zc
+                tst.w   rc_sh                   ; shadow : offset = SH_DX, SH_DY
+                beq   .ns                     ;  x height over the board / the
+                move.w  #SH_Z,d1                ;  ship's height (none if the
+                sub.w   d5,d1                   ;  letter is still behind it)
+                ble     .nx
+                move.w  d1,d2
+                muls    #SH_DX,d1
+                divs    #SH_Z-SHIP_Z,d1
+                move.w  d1,rc_ox
+                muls    #SH_DY,d2
+                divs    #SH_Z-SHIP_Z,d2
+                move.w  d2,rc_oy
+.ns:
+                move.w  d7,d1                   ; left of the letter
+                mulu    #RC_SP,d1
+                add.w   rc_xl,d1
+                move.w  d1,rc_xb
+                lsl.w   #3,d0
+                lea     font6,a3
+                lea     (a3,d0.w),a3            ; its 6 rows
+                bsr     obj_begin
+                move.w  #RC_Y0,rc_y
+                moveq   #5,d6
+.r:             move.b  (a3)+,rc_bits
+                moveq   #0,d2                   ; column
+                move.w  #-1,a4                  ; start of a run : none
+.c:             moveq   #7,d1
+                sub.w   d2,d1
+                cmp.w   #6,d2
+                beq.s   .off                    ; (after the last : off)
+                btst    d1,rc_bits
+                beq.s   .off
+                cmp.w   #-1,a4
+                bne   .nc
+                move.w  d2,a4                   ; run starts
+                bra   .nc
+.off:           cmp.w   #-1,a4
+                beq   .nc
+                movem.l d2/d6,-(sp)             ; box : columns a4 .. d2-1
+                move.w  a4,d0
+                mulu    #RC_C,d0
+                add.w   rc_xb,d0
+                mulu    #RC_C,d2
+                add.w   rc_xb,d2
+                move.w  rc_y,d1
+                move.w  d1,d3
+                add.w   #RC_C,d3
+                tst.w   rc_sh
+                beq   .bx
+                add.w   rc_ox,d0                ; shadow : on the board (SH_Z),
+                add.w   rc_ox,d2                ;  darkened (blend_rect)
+                add.w   rc_oy,d1
+                add.w   rc_oy,d3
+                muls    #FOC,d0
+                divs    #SH_Z,d0
+                add.w   #CX,d0
+                muls    #FOC,d2
+                divs    #SH_Z,d2
+                add.w   #CX,d2
+                muls    #FOC,d1
+                divs    #SH_Z,d1
+                add.w   #CY,d1
+                muls    #FOC,d3
+                divs    #SH_Z,d3
+                add.w   #CY,d3
+                subq.w  #1,d2
+                subq.w  #1,d3
+                moveq   #0,d4
+                bsr     blend_rect
+                bra   .bd
+.bx:            move.w  rc_zc,d4
+                move.w  d4,d5
+                add.w   #RC_D,d5
+                move.l  rc_colp,a1
+                bsr     draw_box
+.bd:
+                movem.l (sp)+,d2/d6
+                move.w  #-1,a4
+.nc:            addq.w  #1,d2
+                cmp.w   #6,d2
+                bls   .c
+                add.w   #RC_C,rc_y
+                dbra    d6,.r
+                bsr     obj_end
+.nx:            addq.w  #1,d7
+                bra     .l
+.x:             movem.l (sp)+,d0-d7/a0-a5
+                rts
+
+                section data
+rc_txt:         dc.b    'RECAPPED',0
+                even
+rc_col:         dc.w    $07E0,$03E0,$AFF5,$0200 ; front, side, top, bottom
+rc_txt2:        dc.b    'GAME OVER',0
+                even
+rc_col2:        dc.w    $F800,$7800,$FD34,$3800
+                section bss
+rc_tm:           ds.w    1                       ; RECAPPED animation : step (0 : none)
+rc_zc:          ds.w    1
+rc_sh:          ds.w    1
+rc_txtp:        ds.l    1                       ; text, colours, left, recapped
+rc_colp:        ds.l    1
+rc_xl:          ds.w    1
+rc_ok:          ds.w    1
+rc_joy:         ds.b    1
+                even                       ; pass : 1 = shadows
+rc_ox:          ds.w    1
+rc_oy:          ds.w    1
+rc_xb:          ds.w    1
+rc_y:           ds.w    1
+rc_bits:        ds.b    1
+                even
+                section text
 
 ; font_init : font6 = the 6x6 TOS font (Line-A) : 8 bytes per character
 ;   (6 rows, bits 7..2 = the 6 pixels) ; nothing for the space and below
@@ -2232,9 +2489,11 @@ gover:          ds.w    1
 gover_end:      ds.w    1
 lt_fail:        ds.w    1                       ; level not recapped (0 : none)
 lt_pct:         ds.w    1                       ; % of its enemies destroyed
+hud_pct:        ds.b    6                       ; "100%" in the band
 lv_sc0:         ds.l    1                       ; score at the start of the level
 run_ok:         ds.w    1                       ; started at level 1 (4 boards)
-lv_spawn:       ds.w    1                       ; enemies come in this level
+lv_spawn:       ds.w    1
+lv_total:       ds.w    1                       ; enemies the level will send                       ; enemies come in this level
 lv_kill:        ds.w    1                       ;  and destroyed
 lt_prev:        ds.w    1                       ; level just finished (0 : none)
 lt_t0:          ds.l    1                       ; vbl_cnt when the level screen came
