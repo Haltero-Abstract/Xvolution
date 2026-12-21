@@ -37,7 +37,7 @@ L = np.array((-0.55, -0.65, 0.52)); L /= np.linalg.norm(L)
 def render(wx, wy):
     # tilt per place : the deep slices slide towards the centre of the
     #   screen (perspective, made stronger so the places differ clearly)
-    obx = OBX - 0.55 * wx / 116.0
+    obx = OBX - 0.22 * wx / 116.0           # (sides : not too deep)
     oby = OBY - 0.25 * wy / 80.0
     n = 2 * HALF * SS
     g = (np.arange(n) + 0.5) / SS - HALF        # screen offset from the place centre

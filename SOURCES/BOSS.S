@@ -252,17 +252,20 @@ boss_update:
 ;   ground goes on
 boss_kill:
                 clr.w   boss_on
-                movem.l d0-d5/a1,-(sp)          ; explodes where it flies
+                movem.l d0-d5/a0-a1,-(sp)       ; explodes where it flies
                 bsr     boss_rect
                 add.w   d0,d2
                 asr.w   #1,d2
                 add.w   d1,d3
                 asr.w   #1,d3
+                lea     boss_mdl,a0             ; 3D explosion : bigger cubes in
+                moveq   #EX_SZB,d4              ;  its colours (EFFETS.S)
+                bsr     ex_spawn
                 moveq   #32,d4
                 moveq   #BOOM_SPD,d5
                 lea     pal_hit,a1
                 bsr     fx_burst
-                movem.l (sp)+,d0-d5/a1
+                movem.l (sp)+,d0-d5/a0-a1
                 clr.w   boss_mob                ; back in its socket, recapped
                 move.l  boss_flag,a0
                 st      (a0)

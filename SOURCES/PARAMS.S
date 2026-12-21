@@ -8,8 +8,9 @@
 NB_LIVES        equ     3               ; lives at start
 LIVES_MAX       equ     6               ; lives max (bonus at the last form : +1 life)
 SHIP_SPD        equ     4               ; ship speed
-SHIP_XMAX       equ     145             ; ship limits (world units)
+SHIP_XMAX       equ     129             ; ship limits (world units : all of it on screen)
 SHIP_YMAX       equ     105
+SHIP_YDN        equ     94              ; lowest : the ship stays whole on screen
 SHIP_Z          equ     300             ; depth of the ship / enemies (front face)
 INVUL_T         equ     90              ; invulnerability after a hit (frames)
 FORM_MAX        equ     2               ; forms 0 probe, 1 fighter, 2 heavy
@@ -83,6 +84,14 @@ MAXP            equ     64              ; particles (debris, flashes, sparks)
 FLASH_T         equ     8               ; (flash : life)
 PART_T          equ     8               ; debris : life 8 .. 23 steps
 BOOM_SPD        equ     48              ; enemy debris : speed (x16)
+BOOM_N          equ     8               ; enemy debris : how many
+MAXEX           equ     8               ; 3D explosions at the same time
+EX_T            equ     30              ; 3D explosion (cubes) : steps
+EX_SZ           equ     3               ;  half size of the cubes : enemy
+EX_SZB          equ     6               ;  boss
+EX_FV           equ     2               ;  their speed apart (dir x t x EX_FV / 8)
+EX_FG           equ     2               ;  their fall to the board : t*t / EX_FG
+EX_FJ           equ     8               ;  first a jump to us (bigger) : - t*EX_FJ
 SPARK_N         equ     36              ; boss debugged : sparks
 SPARK_SPD       equ     80
 SH_DX           equ     18              ; ship shadow : offset (world) and depth
@@ -143,6 +152,16 @@ MAP_MAXROWS     equ     1500            ; rows max
 MAP_MAXCOLS     equ     40              ; columns max (40 x 20 = 800 pixels = LINEB / 2)
 NB_TILES        equ     24              ; tiles in a PCBTxxx.BIN (OUTILS\MKTILES.PY)
 RECAP_PC        equ     80              ; % of the enemies to destroy : else the level again
+RC_T            equ     100             ; RECAPPED in 3D at the end of a level : steps (30 / s)
+RC_DL           equ     4               ;  letters one after the other : steps between them
+RC_IN           equ     20              ;  steps to come from far away
+RC_K            equ     40              ;  z per step left (far away = RC_Z + RC_IN * RC_K)
+RC_Z            equ     280             ;  z of the letters (ship plane 300 : a bit in front)
+RC_C            equ     4               ;  size of a font pixel (world units)
+RC_D            equ     10              ;  depth of the letters
+RC_SP           equ     28              ;  from one letter to the next
+RC_X0           equ     -110            ;  left of the word (8 letters : -110 .. 110)
+RC_Y0           equ     -40             ;  top of the letters
 NB_LEVELS       equ     4               ; LEVEL1.MAP .. LEVEL4.MAP (130 XE, ST, STE, Falcon)
 MAP_DEFROWS     equ     300             ; bare board if no LEVEL1.MAP
 MAXCOMP         equ     800             ; components max

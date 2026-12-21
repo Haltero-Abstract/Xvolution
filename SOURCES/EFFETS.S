@@ -131,6 +131,10 @@ fx_reset:
                 move.w  #MAXP*8-1,d0
 .c:             clr.w   (a0)+
                 dbra    d0,.c
+                lea     ex_list,a0              ; 3D explosions
+                moveq   #MAXEX*6-1,d0
+.e:             clr.w   (a0)+
+                dbra    d0,.e
                 movem.l (sp)+,d0/a0
                 rts
 
@@ -214,24 +218,140 @@ fx_free:
                 tst.w   (sp)+
                 rts
 
-; fx_boom : enemy at a1 explodes (kill_enemy)
+; fx_boom : enemy at a1 explodes (kill_enemy) : a 3D explosion (Xevious
+;   style : its pieces fly apart) + some debris
 fx_boom:
-                movem.l d2-d5/a1,-(sp)
-                move.w  2(a1),d2
+                movem.l d0/d2-d5/a0-a1,-(sp)
+                lea     mdl_en1,a0              ; its model, as render picks it :
+                tst.w   6(a1)                   ;  transistor (2 shots), else by
+                bne.s   .m                      ;  its place in the list
+                move.l  a1,d0
+                sub.l   #enemies,d0
+                lsr.l   #4,d0
+                lea     mdl_en2,a0
+                btst    #0,d0                   ; (render : d5 = MAXE-1-n)
+                beq.s   .m
+                lea     mdl_en0,a0
+.m:             move.w  2(a1),d2
                 move.w  4(a1),d3
-                moveq   #10,d4
-                bsr     fx_flash
-                moveq   #12,d4
+                moveq   #EX_SZ,d4
+                bsr     ex_spawn
+                moveq   #BOOM_N,d4
                 moveq   #BOOM_SPD,d5
                 lea     pal_boom,a1
                 bsr     fx_burst
-                movem.l (sp)+,d2-d5/a1
+                movem.l (sp)+,d0/d2-d5/a0-a1
                 rts
+
+; ex_spawn : a 3D explosion at d2,d3 (world), cubes of half size d4, in
+;   the colours of the model a0 ; none free : the oldest is replaced
+ex_spawn:
+                movem.l d0-d1/a0-a2,-(sp)
+                move.l  a0,a2
+                lea     ex_list,a0              ; 12 bytes : time x y size model.l
+                move.l  a0,a1
+                moveq   #MAXEX-1,d0
+                moveq   #0,d1                   ; (oldest : largest time)
+.l:             tst.w   (a0)
+                beq.s   .f
+                cmp.w   (a0),d1
+                bhs.s   .n
+                move.w  (a0),d1
+                move.l  a0,a1
+.n:             lea     12(a0),a0
+                dbra    d0,.l
+                move.l  a1,a0
+.f:             move.w  #1,(a0)
+                move.w  d2,2(a0)
+                move.w  d3,4(a0)
+                move.w  d4,6(a0)
+                move.l  a2,8(a0)
+                movem.l (sp)+,d0-d1/a0-a2
+                rts
+
+; ex_render : the 3D explosions : EX_N cubes (real 3D boxes, DSP or 030)
+;   in the colours of the enemy, thrown in EX_N directions, they rise to
+;   the camera (bigger) then fall to the board and stay on it ; a6 = screen
+ex_render:
+                movem.l d0-d7/a0-a5,-(sp)
+                lea     ex_list,a4
+                moveq   #MAXEX-1,d7
+.e:             move.w  (a4),d6                 ; d6 = time 1 .. EX_T
+                beq     .en
+                bsr     obj_begin
+                move.w  d6,d5                   ; z : t*t / EX_FG - t*EX_FJ
+                mulu    d5,d5                   ;  (up to us, then down)
+                divu    #EX_FG,d5
+                move.w  d6,d0
+                mulu    #EX_FJ,d0
+                sub.w   d0,d5
+                add.w   #SHIP_Z,d5
+                move.w  #SH_Z,d0                ; on the board : it stays
+                sub.w   6(a4),d0
+                cmp.w   d0,d5
+                ble.s   .z
+                move.w  d0,d5
+.z:             move.w  d5,a5                   ; a5 = z of the centres
+                move.l  8(a4),a2                ; colours : the boxes of the model
+                lea     ex_dirs,a3
+                moveq   #EX_N-1,d4
+.c:             cmp.w   #-99,(a2)               ; next box of the model (again
+                bne.s   .c1                     ;  from its first one)
+                move.l  8(a4),a2
+.c1:            move.l  12(a2),a1               ; its colours
+                lea     16(a2),a2
+                move.w  (a3)+,d0                ; centre = position + dir * t * EX_FV / 8
+                muls    d6,d0
+                muls    #EX_FV,d0
+                asr.l   #3,d0
+                add.w   2(a4),d0
+                move.w  (a3)+,d1
+                muls    d6,d1
+                muls    #EX_FV,d1
+                asr.l   #3,d1
+                add.w   4(a4),d1
+                movem.l d4-d5,-(sp)
+                move.w  6(a4),d4                ; cube : centre +- size
+                move.w  d0,d2
+                add.w   d4,d2
+                sub.w   d4,d0
+                move.w  d1,d3
+                add.w   d4,d3
+                sub.w   d4,d1
+                move.w  a5,d5
+                add.w   d4,d5
+                neg.w   d4
+                add.w   a5,d4
+                bsr     draw_box
+                movem.l (sp)+,d4-d5
+                dbra    d4,.c
+                bsr     obj_end
+.en:            lea     12(a4),a4
+                dbra    d7,.e
+                movem.l (sp)+,d0-d7/a0-a5
+                rts
+
+                section data
+ex_dirs:        dc.w    8,0,6,6,0,8,-6,6        ; directions (x 8), uneven
+                dc.w    -8,0,-5,-6,0,-8,6,-5
+                dc.w    3,4,-4,2                ; (2 slower ones)
+EX_N            equ     10
+                section text
 
 ; fx_update : particles move (one game step)
 fx_update:
                 movem.l d0-d1/a0,-(sp)
                 addq.w  #1,fx_clock
+                lea     ex_list,a0              ; 3D explosions : time
+                moveq   #MAXEX-1,d1
+.e:             tst.w   (a0)
+                beq.s   .en
+                addq.w  #1,(a0)
+                cmp.w   #EX_T,(a0)
+                bls.s   .en
+                clr.w   (a0)
+.en:            lea     12(a0),a0
+                dbra    d1,.e
                 lea     parts,a0
                 moveq   #MAXP-1,d1
 .l:             tst.w   (a0)
@@ -258,6 +378,7 @@ fx_update:
 
 ; fx_render : the particles ; a6 = screen
 fx_render:
+                bsr     ex_render               ; (3D explosions under the debris)
                 movem.l d0-d7/a0,-(sp)
                 lea     parts,a0
                 moveq   #MAXP-1,d7
@@ -1896,6 +2017,7 @@ EN_I            set     EN_I+1
                 endr
 en_mdls:        dc.l    mdl_en0,mdl_en2,mdl_en1
                 section bss
+ex_list:        ds.w    MAXEX*6                 ; 3D explosions : time x y - model.l
 spr_free:       ds.l    1
 spr_cnt:        ds.w    1
 spr_done:       ds.w    1

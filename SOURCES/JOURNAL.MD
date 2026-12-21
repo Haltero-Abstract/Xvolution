@@ -27,6 +27,8 @@ XVOLUTION.S (principal), PARAMS.S (tous les réglages), SOL.S, CARTE.S, COMPOS.S
 
 ## Leçons
 - Toujours mesurer sur le vrai Falcon (Hatari plus rapide, ne montre pas les changements d'adresse en milieu d'écran).
+- Adresse vidéo True Color : multiple de 4 octets (colonne paire), sinon l'image saute d'un pixel sur le vrai Falcon (Hatari ne le montre pas).
+- Assembler avec vasm (outils\TOS68K.PY + vasmm68k_mot.ttp) : rg-asm donne un PRG qui plante.
 - Setscreen n'écrit pas l'octet bas de l'adresse : écrire $FFFF8201/03/0D directement.
 - La file VBL de TOS passe tard (31-43 lignes) : pour un timing précis, prendre le vecteur $70.
 - Version de test : 9 vies (99 dessine hors du HUD).
@@ -218,3 +220,62 @@ XVOLUTION.S (principal), PARAMS.S (tous les réglages), SOL.S, CARTE.S, COMPOS.S
 - SOURCES\ : tous les .S, 3DREAMS.P56, R3D.P56, AMIGADSP.P56, PCBTILES.BIN (incbin), FALCGEN.MAP, .BAK, XVOLUTION.LOG, JOURNAL.MD, JOURNAL_ARCHIVE.MD, CLAUDE.md, LISEZMOI.TXT, Readme.txt, outils\ (Hatari, rg-asm, scripts), tools\, anciennes_cartes\, cartes_base\.
 - Xvolution.bat : Hatari dans SOURCES\outils ; -asm assemble dans SOURCES\ et écrit XVOLUTION.PRG à la racine. CLAUDE.md mis à jour.
 - Vérifié dans Hatari : dossier avec seulement les fichiers de la racine → menu, niveau 1 à 30 FPS.
+- Dépôt GitHub Haltero-Abstract/Xvolution mis à jour (PR #1 fusionnée dans main) : même rangement (jeu à la racine, SOURCES\), ZIK\ inclus (choix de Haltero ; accord de Jester pour Elysium encore à demander), README.md réécrit (anglais). Pas dans le dépôt : Hatari et rg-asm.exe (SOURCES\outils).
+
+## 2026-12-13 — explosions 3D des ennemis (façon Xevious)
+- Demande de Haltero : voir exploser les ennemis en 3D comme dans Xevious ; « en 3D, pas en sprites » (un premier essai en images précalculées a été abandonné).
+- EFFETS.S : ex_spawn (appelé par fx_boom avec le modèle de l'ennemi : LED / condensateur / transistor, choisi comme dans render), ex_render (appelé par fx_render), temps dans fx_update ; ex_list (MAXEX entrées de 12 octets : temps, x, y, -, modèle). Tout en vraies boîtes 3D (draw_box : DSP, ou 030 en mode D) calculées à chaque image :
+  - les morceaux de l'ennemi (ses boîtes) s'écartent depuis son centre (EX_FV), sautent d'abord vers nous (plus gros, EX_FJ) puis tombent vers la carte (plus petits, t² / EX_FG), pendant EX_FT pas ;
+  - une boule de feu de EX_B (7) cubes qui partent dans 7 directions (ex_dirs, x y z, / EX_DV), grossissent puis rapetissent (ex_sz), et refroidissent : blanc → jaune → orange → rouge → fumée (ex_cols, 8 teintes : face, côté, dessus, dessous assombris pour le relief) ; durée EX_T (26 pas ≈ 0,9 s).
+  - fx_boom : plus d'éclair blanc, BOOM_N (8) débris en plus.
+- PARAMS.S : BOOM_N, MAXEX 8, EX_T, EX_FT, EX_FV, EX_FG, EX_FJ, EX_DV.
+- Coût : ~13 boîtes DSP par explosion (7 cubes + morceaux) ; dans Hatari 2 explosions figées → 26-29 FPS. À mesurer sur le vrai Falcon (capture S) ; si trop lourd : moins de cubes (EX_B / ex_dirs), MAXEX plus petit, EX_T plus court.
+- Vérifié dans Hatari (copies de test où l'explosion se fige à t = 6 et t = 14, captures regardées) : boule blanc-jaune puis cubes orange en relief qui s'écartent, morceaux de l'ennemi.
+- Écrit sur le disque (md5 vérifiés) : SOURCES\EFFETS.S 0a25d6c7…, SOURCES\PARAMS.S 5e2e01f9…, XVOLUTION.PRG e190ab15….
+- Ajout (Haltero) : les boss explosent aussi en 3D. BOSS.S boss_kill : ex_spawn avec boss_mdl (les morceaux de la puce volante s'écartent) + 4 boules de feu sans morceaux (ex_nomdl, EFFETS.S) aux quatre coins (± demi-taille / 2), en plus des débris. Coût : 5 explosions d'un coup (~50 boîtes DSP) pendant ~0,9 s : ralentissement possible sur le vrai Falcon à ce moment. Vérifié dans Hatari (copie de test : boss tué dès l'arrachage, explosions figées à t = 8, captures regardées). Écrit (md5 vérifiés) : SOURCES\BOSS.S 8980e82d…, SOURCES\EFFETS.S 49c5aeb8…, XVOLUTION.PRG 82f8afc2….
+- Haltero : seulement les morceaux de l'ennemi qui se dispersent, plus de boule de feu (trop de ressources). EFFETS.S : boule de cubes supprimée (ex_dirs, ex_sz, ex_cols, ex_nomdl retirés) ; BOSS.S : un seul ex_spawn avec boss_mdl (ses morceaux). PARAMS.S : EX_T 20 (durée des morceaux), EX_FT et EX_DV retirés. Vérifié dans Hatari (explosions figées à t = 6 / 14, boss tué à l'arrachage ; captures regardées) : morceaux du transistor / de la puce qui s'écartent, 29-31 FPS. Écrit (md5 vérifiés) : SOURCES\BOSS.S 44e09b37…, SOURCES\EFFETS.S e6a36418…, SOURCES\PARAMS.S fdcfb1aa…, XVOLUTION.PRG ded94bf4….
+- Haltero : l'explosion = plusieurs cubes qui partent dans plusieurs directions, montent vers la caméra puis tombent au sol. EFFETS.S ex_render : EX_N (10) cubes 3D (draw_box) aux couleurs des boîtes du modèle de l'ennemi (une boîte après l'autre), directions ex_dirs (x 8, 2 plus lentes), écart dir x t x EX_FV / 8 ; z = SHIP_Z + t²/EX_FG - t x EX_FJ (montent vers nous puis retombent), posés sur la carte (SH_Z - taille) jusqu'à la fin. ex_spawn : d4 = demi-taille (EX_SZ 3 ennemis, EX_SZB 6 boss, BOSS.S). PARAMS.S : EX_T 30, EX_SZ, EX_SZB, EX_FV 2, EX_FG 2, EX_FJ 8. Vérifié dans Hatari (explosions figées à t = 7 / 16 / 26, captures regardées) : cubes gris / noirs du transistor qui s'écartent, puis posés au sol ; 29-30 FPS (25 avec 8 explosions figées). Écrit (md5 vérifiés) : SOURCES\BOSS.S 6ed970be…, SOURCES\EFFETS.S 1c3af88b…, SOURCES\PARAMS.S d21cc0d8…, XVOLUTION.PRG 7c268a62….
+
+## 2026-12-13 — vaisseau entier au bord de l'écran, extrusion moins profonde sur les côtés
+- Haltero : en bas de l'écran le vaisseau n'était pas complet ; sur les côtés son extrusion 3D était trop profonde.
+- XVOLUTION.S upd_player : limite basse SHIP_YDN (PARAMS.S 94 ; avant SHIP_YMAX 105 : le bas du sprite à y 249 > 239). PARAMS.S SHIP_XMAX 145 → 129 (le sprite sortait aussi de 16 pixels à gauche / à droite). outils\SHIPGEN.PY : inclinaison sur les côtés obx = 0,10 - 0,22 wx/116 (avant 0,55) → SHIPGFX.S régénéré.
+- Vérifié dans Hatari (vaisseau poussé en bas, en bas à gauche, en bas à droite ; captures regardées) : vaisseau entier, parois latérales plus fines.
+- Écrit sur le disque (md5 vérifiés) : SOURCES\SHIPGFX.S d49f0006…, SOURCES\XVOLUTION.S d2fa4493…, SOURCES\PARAMS.S 25bcf585…, SOURCES\outils\SHIPGEN.PY 706f5f06…, XVOLUTION.PRG fd110d81….
+
+## 2026-12-13 — % d'ennemis détruits dans la bande ; DSP et FPS retirés
+- Haltero : ajouter le % d'ennemis détruits ; enlever le nombre d'images (FPS) et DSP de la bande.
+- XVOLUTION.S : kill_pct (lv_kill x 100 / lv_spawn, 100 si aucun ennemi encore) ; draw_hud : « nn% » à droite (x 292), vert si >= RECAP_PC (la machine serait recapée), orange sinon ; hud_sig compte ce % (et plus fps ni d3don) ; plus de texte DSP / 030 ni FPS (la barre du bas, touche H, les montre toujours) ; REC et PAUSE gardés.
+- Vérifié dans Hatari (captures regardées) : 0% → 23% → 37% en orange à droite de la bande.
+- Écrit sur le disque (md5 vérifiés) : SOURCES\XVOLUTION.S 5e9b4dcb…, XVOLUTION.PRG 86227426….
+
+## 2026-12-20 - Image dédoublée / haut qui vibre sur le vrai Falcon (RÉGLÉ)
+- Vidéos du Falcon : avec le split, le haut du plateau se dédouble ; sans split (touche C), tout le plateau se superpose avec une image ancienne très différente.
+- Cause probable : la Videl ne prend la nouvelle adresse qu'à la trame suivante ; le triple buffer redessinait dans l'écran encore affiché (Hatari change d'écran tout de suite : invisible en émulation).
+- Correctif (XVOLUTION.S, main_loop après next_bf, label .wf) : attendre vbl_cnt != shown_at avant de dessiner dans le buffer suivant.
+- SOURCES\XVOLUTION.S = 1c2256a5, PAS ENCORE ASSEMBLÉ : XVOLUTION.PRG reste 86227426 (ancienne version).
+- Environnement : conteneur réinitialisé, plus de vasm ni de Hatari Linux. Le miroir GitHub de vasm est vide (choix de l'auteur) ; sun.hasenbraten.de ajouté aux domaines autorisés par l'utilisateur, à reprendre dans une nouvelle conversation (curl -> ~/vb, make CPU=m68k SYNTAX=mot, puis vasmm68k_mot -devpac -nocase -m68030 -Ftos -nosym).
+- Si le haut vibre encore avec le split après ce correctif : revoir COUPURE.S (VBL / Timer B qui arrivent peut-être après le début de l'image).
+- Mise à jour 20/12 : le PRG assemblé avec rg-asm (35abab7c) plantait au lancement (« Panic: TRAPV Instruction » dans Hatari) → ne pas l'utiliser ; l'ancien PRG a été remis le temps de reconstruire.
+- Nouvel environnement : Hatari Linux (apt) + vasmm68k_mot.ttp (version TOS fournie par Haltero) exécuté par outils\TOS68K.PY (émulateur 68030 machine68k + GEMDOS minimal ; ~37 s pour le jeu). Contrôle : l'ancien source 5e9b4dcb redonne exactement l'ancien PRG 86227426.
+- XVOLUTION.PRG = c5f8121a (correctif .wf assemblé). Vérifié dans Hatari (captures regardées) : menu, niveau 1, caméra gauche / droite, normal. Le clignotement de la bande est à vérifier sur le vrai Falcon (Hatari ne le montre pas).
+- Test Falcon (c5f8121a) : le bandeau bouge toujours avec les déplacements latéraux (log 11 vide).
+- Essai 2 : camx forcé pair (XVOLUTION.S, après le divu de la caméra : and.w #-2,d0) → adresse vidéo alignée sur 4 octets ; hypothèse : la Videl ignore le bit 1 de l'adresse en True Color, d'où une image décalée d'un pixel une fois sur deux. Défilement latéral par pas de 2 pixels. XVOLUTION.S a853a4e7, XVOLUTION.PRG 9f0a30e3 ; vérifié dans Hatari (menu, niveau 1, caméra gauche / droite). À confirmer sur le Falcon.
+- Confirmé par Haltero sur le vrai Falcon (9f0a30e3) : la bande ne bouge plus avec les déplacements latéraux.
+
+## 2026-12-20 — fin de niveau : RECAPPED en lettres 3D, avec leur ombre
+- Demande de Haltero : la fin de chaque niveau était trop brutale ; une petite animation avec « RECAPPED » écrit en 3D, puis l'ombre.
+- XVOLUTION.S : niveau recapé (>= RECAP_PC) → d'abord l'animation (rc_tm : le jeu continue RC_T pas, le % du début est gardé), puis l'écran des scores comme avant. rc_render (appelé par render après fx_render) : chaque lettre de « RECAPPED » (police 6x6, une boîte DSP par suite de pixels d'une ligne, verte, profondeur RC_D) arrive du fond l'une après l'autre (RC_DL) jusqu'à RC_Z ; 1re passe = ombres (blend_rect sur la carte, décalage SH_DX/SH_DY x hauteur au-dessus de la carte / celle du vaisseau ; rien tant que la lettre est derrière la carte), 2e passe = lettres. level_reset remet rc_tm à 0 ; le sol ne relance pas la fin pendant l'animation.
+- PARAMS.S : RC_T 100, RC_DL 4, RC_IN 20, RC_K 40, RC_Z 280, RC_C 4, RC_D 10, RC_SP 28, RC_X0 -110, RC_Y0 -40 (MUS_VOL 8 gardé).
+- Pièges : -nocase (rc_t = RC_T → rc_tm) ; bsr d3dload / d3dinit hors de portée → jsr ; branches courtes de rc_pass allongées.
+- Vérifié dans Hatari (copie de test : niveau fini tout de suite, sans boss ni zones ; captures regardées) : lettres qui arrivent une à une, mot entier centré avec son ombre, puis tableau des scores ; version normale : menu, niveau 1 normal.
+- Écrit sur le disque (md5 vérifiés) : SOURCES\XVOLUTION.S 2009f84e…, SOURCES\PARAMS.S 0ecfad2d…, XVOLUTION.PRG d50bc79b…. Vitesse sur le vrai Falcon à voir (~50-60 boîtes DSP par image pendant l'animation).
+- Haltero : à la fin, plus d'ennemis ni de carte qui avance, puis RECAPPED, laissé affiché jusqu'à une touche ; « GAME OVER » si non recapé (choix : retour au menu).
+- XVOLUTION.S : fin de carte → % calculé une fois (lt_pct) ; >= RECAP_PC : « RECAPPED » vert (rc_txt / rc_col), sinon « GAME OVER » rouge (rc_txt2 / rc_col2, 9 caractères : RC_X0 - RC_SP/2) — rc_txtp, rc_colp, rc_xl, rc_ok. Pendant l'animation : plus de nouvel ennemi (upd_enemies), vaisseau intouchable (inv 3). Après RC_T pas le texte reste ; ESPACE (keyhit, testé dans main_loop avant keys qui l'efface) ou une nouvelle pression du tir (joy1, game_update) → recapé : scores comme avant ; GAME OVER : game_menu. L'ancien écran « NOT RECAPPED + même niveau » n'est plus utilisé.
+- Piège : keys efface keyhit à chaque image → le test d'ESPACE dans game_update ne voyait jamais la touche ; -nocase : rc_x0 = RC_X0 → rc_xl.
+- Vérifié dans Hatari (copies de test : niveau fini tout de suite à 100 % et à 0 % ; captures regardées) : RECAPPED puis attente, ESPACE → LEVEL 1 HIGH SCORES ; GAME OVER rouge avec son ombre puis attente, ESPACE → menu ; version normale : menu, niveau 1 normal.
+- Écrit sur le disque (md5 vérifiés) : SOURCES\XVOLUTION.S a9200462…, XVOLUTION.PRG 04f919f0…. PARAMS.S inchangé (0ecfad2d…).
+- Haltero : les 80 % sur la totalité des ennemis du niveau ; l'animation GAME OVER aussi quand on perd au milieu du niveau.
+- XVOLUTION.S lv_count (level_reset, après gpos) : lv_total = ennemis que le niveau enverra = un tous les WAVE_T pas de défilement (le 1er après 60 ; pas = (gpos+1) x 256 / SCROLL_SPD8) + les vagues des zones (somme des az_wv0, motifs az_pats pris à la suite comme az_update ; entrées comptées jusqu'au délai -1). Niveau 1 : 78 + 93 = 171. kill_pct = lv_kill x 100 / lv_total (borné à 100) : bande du haut et fin de niveau. (Ennemis perdus quand les MAXE places sont prises : comptés quand même.)
+- Plus de vie : au lieu du bandeau rouge 2D (gover 150), GAME OVER en 3D (mêmes réglages que la fin de niveau, rc_ok 0), gover = $7FFF (vaisseau caché, plus de jeu), bandeau rouge sauté ; ESPACE / tir → menu.
+- Vérifié dans Hatari (copie de test à 1 vie, vaisseau immobile ; captures regardées) : touché → GAME OVER en lettres 3D rouges avec ombre, attente, ESPACE → menu ; version normale : la bande part de 0 % ; menu, niveau 1 normal.
+- Écrit sur le disque (md5 vérifiés) : SOURCES\XVOLUTION.S 1b16f7d2…, XVOLUTION.PRG 86bc2898…. PARAMS.S inchangé (0ecfad2d…).
